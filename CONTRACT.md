@@ -460,7 +460,10 @@ type Readiness = { checkedAt: Instant; functions: Record<ReadinessFunction,
 ### 4.2 Results, commands and pages
 
 ```ts
-type PayrollErrorCode = keyof typeof PAYROLL_ERRORS            // the codes of §4.7
+type PayrollErrorCode = 'INVALID_INPUT' | 'AUTHENTICATION_REQUIRED' | 'ACCESS_DENIED' | 'NOT_FOUND' | 'REVISION_CONFLICT'
+  | 'IDEMPOTENCY_CONFLICT' | 'STATE_CONFLICT' | 'DUPLICATE_PAY' | 'RUN_STALE' | 'RUN_BLOCKED'
+  | 'RULES_UNSUPPORTED' | 'RULE_PACK_INVALID' | 'APPROVAL_REQUIRED' | 'DESTINATION_NOT_USABLE' | 'RECORD_RESTRICTED'
+  | 'LIMIT_EXCEEDED' | 'PROVIDER_REJECTED' | 'DEPENDENCY_UNAVAILABLE' | 'OUTCOME_UNKNOWN' | 'INTEGRITY_FAILURE'
 type ErrorCategory = 'invalid' | 'unauthenticated' | 'forbidden' | 'not_found' | 'conflict' | 'throttled'
   | 'unavailable' | 'internal'
 type Scoped = { employerPayrollId: Id }
@@ -879,7 +882,7 @@ Base `/api/payroll/v1`. JSON (`application/json; charset=utf-8`), request limit 
 function usePayrollClient(options?: { baseURL?: string }): PayrollClient
 ```
 
-`type PayrollClient` has every `PayrollService` method with a route in §4.5, taking the same input without the caller and returning `R<…>`. It sets the headers from `idempotencyKey`, `expectedRevision` and `correlationId`. It never retries a command; reusing the same key after a lost response is safe.
+`PayrollClient` has every `PayrollService` method with a route in §4.5, taking the same input without the caller and returning `R<…>`. It sets the headers from `idempotencyKey`, `expectedRevision` and `correlationId`. It never retries a command; reusing the same key after a lost response is safe.
 
 Recorded results, for the default mode:
 
