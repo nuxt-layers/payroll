@@ -1,0 +1,392 @@
+{
+  "schemaVersion": "1",
+  "name": "@nuxt-layers/payroll",
+  "version": "0.1.0-target",
+  "classification": "domain",
+  "status": "target-contract",
+  "provides": [
+    {
+      "capability": "Payroll",
+      "contractVersion": "1",
+      "interfaces": [
+        "payroll-setup",
+        "payee-pay-profile",
+        "rule-pack",
+        "pay-input",
+        "pay-calculation",
+        "pay-run",
+        "pay-statement",
+        "payroll-liability",
+        "filing-disbursement-evidence",
+        "payroll-exchange",
+        "payroll-disposition",
+        "payroll-operations",
+        "payroll-http",
+        "payroll-events",
+        "payroll-report-source",
+        "payroll-settings",
+        "payroll-errors",
+        "payroll-presentation",
+        "help-resources",
+        "internationalisation-resources"
+      ]
+    }
+  ],
+  "requires": [
+    {
+      "capability": "Identity",
+      "contractVersion": "1",
+      "optional": false,
+      "interfaces": [
+        "standing-query"
+      ],
+      "purpose": "Principal, group and tenant facts."
+    },
+    {
+      "capability": "Authentication",
+      "contractVersion": "1",
+      "optional": false,
+      "interfaces": [
+        "authentication-assertion"
+      ],
+      "purpose": "Trusted caller and assurance."
+    },
+    {
+      "capability": "Authentication",
+      "contractVersion": "1",
+      "optional": true,
+      "interfaces": [
+        "service-authentication"
+      ],
+      "purpose": "Remote sources and unattended work. Remote source submission and unattended work are unavailable."
+    },
+    {
+      "capability": "Authorisation",
+      "contractVersion": "5",
+      "optional": false,
+      "interfaces": [
+        "access-decision",
+        "access-scope-query"
+      ],
+      "purpose": "Protected operation decisions. Permitted scope before queries."
+    },
+    {
+      "capability": "Party",
+      "contractVersion": null,
+      "contractStatus": "unpublished",
+      "optional": false,
+      "interfaces": [
+        "party-reference"
+      ],
+      "purpose": "Employer, payee and recipient references and snapshots."
+    },
+    {
+      "capability": "Party",
+      "contractVersion": null,
+      "contractStatus": "unpublished",
+      "optional": true,
+      "interfaces": [
+        "party-linking"
+      ],
+      "purpose": "Linked-subject self-service. No self-service; statements are available to authorised operators only."
+    },
+    {
+      "capability": "Clock",
+      "contractVersion": "1",
+      "optional": false,
+      "interfaces": [
+        "current-time",
+        "temporal-validation"
+      ],
+      "purpose": "Trusted instants. Civil date and time-zone interpretation."
+    },
+    {
+      "capability": "UUIDGenerator",
+      "contractVersion": "1",
+      "optional": false,
+      "interfaces": [
+        "generate-uuid",
+        "validate-uuid"
+      ],
+      "purpose": "Record identifiers. Identifier validation."
+    },
+    {
+      "capability": "Cryptographic",
+      "contractVersion": "1",
+      "optional": false,
+      "interfaces": [
+        "authenticated-encryption",
+        "content-digests"
+      ],
+      "purpose": "Protection of restricted fields. Integrity of runs, rules and files."
+    },
+    {
+      "capability": "Configuration",
+      "contractVersion": "2",
+      "optional": false,
+      "interfaces": [
+        "setting-declaration",
+        "effective-settings"
+      ],
+      "purpose": "Setting registration. Effective settings."
+    },
+    {
+      "capability": "Audit",
+      "contractVersion": "1",
+      "optional": false,
+      "interfaces": [
+        "evidence-intake"
+      ],
+      "purpose": "Accountable evidence."
+    },
+    {
+      "capability": "ErrorNormalisation",
+      "contractVersion": "1",
+      "optional": false,
+      "interfaces": [
+        "normalise-error"
+      ],
+      "purpose": "Safe error projection."
+    },
+    {
+      "capability": "Employment",
+      "contractVersion": null,
+      "contractStatus": "unpublished",
+      "optional": true,
+      "interfaces": [
+        "employment-terms",
+        "leave-entitlement"
+      ],
+      "purpose": "Pay basis. Leave pay facts. Declared pay inputs are entered under Payroll authority; bound payees are held when unavailable. Leave pay is entered as declared input; bound payees are held when unavailable."
+    },
+    {
+      "capability": "TimeAttendance",
+      "contractVersion": null,
+      "contractStatus": "unpublished",
+      "optional": true,
+      "interfaces": [
+        "approved-time-statement"
+      ],
+      "purpose": "Approved worked units. Units are entered as declared input; bound payees are held when unavailable."
+    },
+    {
+      "capability": "LegalCompliance",
+      "contractVersion": "1",
+      "optional": true,
+      "interfaces": [
+        "qualified-constraint",
+        "hold-instruction"
+      ],
+      "purpose": "Rule qualification and legal constraints. Preservation holds. Authorised qualifiers record evidence; a required unknown constraint holds the action. Holds are applied by an authorised rights officer."
+    },
+    {
+      "capability": "Privacy",
+      "contractVersion": "1",
+      "optional": true,
+      "interfaces": [
+        "disclosure-constraint",
+        "retention-coordination"
+      ],
+      "purpose": "Disclosure constraints. Retention and disposal coordination. A required unknown constraint holds disclosure. Authorised rights operations only; a required unknown constraint holds disposal."
+    },
+    {
+      "capability": "IntegrationsService",
+      "contractVersion": "1",
+      "optional": true,
+      "interfaces": [
+        "connection-management",
+        "provider-operation"
+      ],
+      "purpose": "Provider connections. Provider, payment and filing calls. No external mode or electronic submission; export and manual recording remain."
+    },
+    {
+      "capability": "Accounting",
+      "contractVersion": "1",
+      "optional": true,
+      "interfaces": [
+        "accounting-source"
+      ],
+      "purpose": "Summary posting facts. Posting facts are pending or not produced."
+    },
+    {
+      "capability": "Export",
+      "contractVersion": "1",
+      "optional": true,
+      "interfaces": [
+        "render-document"
+      ],
+      "purpose": "Downloadable statements. Statements remain available in the browser."
+    },
+    {
+      "capability": "Notifications",
+      "contractVersion": "1",
+      "optional": true,
+      "interfaces": [
+        "notice-intake"
+      ],
+      "purpose": "Payee and operator notices. No notices; queues and statements remain."
+    },
+    {
+      "capability": "Workflow",
+      "contractVersion": "1",
+      "optional": true,
+      "interfaces": [
+        "approval-outcome"
+      ],
+      "purpose": "Governed procedures. Actions subject to a procedure are held."
+    },
+    {
+      "capability": "Scheduler",
+      "contractVersion": "1",
+      "optional": true,
+      "interfaces": [
+        "schedule-registration",
+        "occurrence-dispatch"
+      ],
+      "purpose": "Due-work triggers. Due-work dispatch. An operator runs due work."
+    },
+    {
+      "capability": "MessageQueue",
+      "contractVersion": "1",
+      "optional": true,
+      "interfaces": [
+        "message-handoff"
+      ],
+      "purpose": "Event delivery. Events remain in the outbox and change feed."
+    },
+    {
+      "capability": "Logging",
+      "contractVersion": "1",
+      "optional": true,
+      "interfaces": [
+        "diagnostic-intake"
+      ],
+      "purpose": "Diagnostics. The host diagnostic sink is used."
+    }
+  ],
+  "publicExports": [
+    ".",
+    "./ui",
+    "./server",
+    "./bindings",
+    "./client",
+    "./testing",
+    "./help/manifest.json"
+  ],
+  "ports": [
+    {
+      "port": "database",
+      "optional": false,
+      "purpose": "Scoped PostgreSQL connection with row isolation"
+    },
+    {
+      "port": "migrationDatabase",
+      "optional": false,
+      "purpose": "Separate migration authority"
+    },
+    {
+      "port": "authentication",
+      "optional": false,
+      "purpose": "Trusted caller and assurance"
+    },
+    {
+      "port": "serviceAuthentication",
+      "optional": true,
+      "purpose": "Remote sources and unattended work"
+    },
+    {
+      "port": "identity",
+      "optional": false,
+      "purpose": "Principal and group facts"
+    },
+    {
+      "port": "authorisation",
+      "optional": false,
+      "purpose": "Access decisions and scope"
+    },
+    {
+      "port": "party",
+      "optional": false,
+      "purpose": "Party references and snapshots"
+    },
+    {
+      "port": "partyLinking",
+      "optional": true,
+      "purpose": "Self-service"
+    },
+    {
+      "port": "clock",
+      "optional": false,
+      "purpose": "Trusted time"
+    },
+    {
+      "port": "cryptography",
+      "optional": false,
+      "purpose": "Encryption and digests with host keys"
+    },
+    {
+      "port": "configuration",
+      "optional": false,
+      "purpose": "Settings"
+    },
+    {
+      "port": "audit",
+      "optional": false,
+      "purpose": "Evidence intake"
+    },
+    {
+      "port": "employment",
+      "optional": true,
+      "purpose": "Pay basis and leave"
+    },
+    {
+      "port": "time",
+      "optional": true,
+      "purpose": "Approved units"
+    },
+    {
+      "port": "legal",
+      "optional": true,
+      "purpose": "Constraints and holds"
+    },
+    {
+      "port": "privacy",
+      "optional": true,
+      "purpose": "Disclosure and retention constraints"
+    },
+    {
+      "port": "accounting",
+      "optional": true,
+      "purpose": "Posting facts"
+    },
+    {
+      "port": "documents",
+      "optional": true,
+      "purpose": "Statement documents"
+    },
+    {
+      "port": "notifications",
+      "optional": true,
+      "purpose": "Notices"
+    },
+    {
+      "port": "workflow",
+      "optional": true,
+      "purpose": "Governed procedures"
+    },
+    {
+      "port": "messageQueue",
+      "optional": true,
+      "purpose": "Event delivery"
+    },
+    {
+      "port": "logging",
+      "optional": true,
+      "purpose": "Diagnostics"
+    }
+  ],
+  "integration": {
+    "composition": "composePayroll",
+    "status": "Target contract. Party, Employment and Time & Attendance operation contracts are unpublished; no implementation or real-provider evidence exists."
+  }
+}

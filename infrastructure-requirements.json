@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "artefact": "payroll",
+  "requirements": [
+    {
+      "id": "owned-database",
+      "kind": "database",
+      "port": "database",
+      "contract": "CONTRACT.md",
+      "compatibility": "pg-compatible connection; PostgreSQL 18; owner schema payroll with separate runtime and migration roles and tenant row isolation",
+      "optional": false,
+      "failureBehavior": "Refuse affected operations and report unavailable until the store is ready; an incompatible schema blocks writes."
+    },
+    {
+      "id": "field-encryption-keys",
+      "kind": "encryption-key",
+      "port": "cryptography",
+      "contract": "CONTRACT.md",
+      "compatibility": "Host-held rotatable keys usable through the Cryptographic contract; previous versions retained while records reference them",
+      "optional": false,
+      "failureBehavior": "Refuse protected writes and unmasked reads; never store restricted fields unprotected."
+    },
+    {
+      "id": "encrypted-backup",
+      "kind": "database-backup",
+      "port": "database",
+      "contract": "CONTRACT.md",
+      "compatibility": "Encrypted backup of the owned schema; recovery point 15 minutes, recovery time four hours",
+      "optional": false,
+      "failureBehavior": "Do not operate with real pay records without it; after restore hold affected actions until reconciled."
+    },
+    {
+      "id": "due-work-execution",
+      "kind": "scheduled-execution",
+      "port": "tasks",
+      "contract": "CONTRACT.md",
+      "compatibility": "One host scheduler able to run the returned tasks at their stated intervals",
+      "optional": true,
+      "failureBehavior": "Leave durable work pending and visible; never report it as run.",
+      "absenceBehavior": "An authorised operator runs due work with runDueWork."
+    }
+  ]
+}
