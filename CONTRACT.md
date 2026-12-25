@@ -193,6 +193,9 @@ interface PayrollCaller {        // server-derived only; never from a request bo
   correlationId: Id
 }
 
+type PayrollSettingKey = `payroll.${string}`                  // the keys of §2
+type PayrollSettingDefinition = { key: PayrollSettingKey; owner: 'Payroll'; version: 1; default: unknown
+  scopes: ('platform' | 'tenant')[]; visibility: 'server'; employerPayroll: boolean }
 type PortResult<T> = { ok: true; value: T }
   | { ok: false; reason: 'unavailable' | 'rejected' | 'unknown'; code?: string }
 type ProviderOutcome = { status: 'accepted' | 'completed' | 'rejected' | 'unknown'
@@ -402,6 +405,20 @@ interface PayrollProvider {
 
 Every adapter call carries an operation identity; repeating one has no further effect.
 
+```ts
+type PayrollPorts = {
+  database: Pool; migrationDatabase: Pool                       // pg
+  authentication: AuthenticationPort; serviceAuthentication?: ServiceAuthenticationPort
+  identity: IdentityPort; authorisation: AccessPort; party: PartyPort; partyLinking?: PartyLinkingPort
+  clock: ClockPort; cryptography: CryptographyPort; configuration: ConfigurationPort; audit: AuditPort
+  employment?: EmploymentSourcePort; time?: TimeSourcePort; legal?: ConstraintPort; privacy?: ConstraintPort
+  accounting?: AccountingPort; documents?: DocumentPort; notifications?: NoticePort; workflow?: ProcedurePort
+  messageQueue?: EventPort; logging?: DiagnosticPort
+}
+```
+
+`ClockPort` is Clock's published type.
+
 ### 3.4 UUID Generator dependency binding
 
 Provider: `UUIDGenerator` contract version 1 (`1.0.0-target`), root package `@nuxt-layers/uuid-generator`; consult its root `CONTRACT.md`. This is a required dependency for owned identifiers in the approved operating scope. The published target is sufficient for implementation and isolated contract substitutes, not proof of installed or operational compatibility.
@@ -443,6 +460,10 @@ type Readiness = { checkedAt: Instant; functions: Record<ReadinessFunction,
 ### 4.2 Results, commands and pages
 
 ```ts
+type PayrollErrorCode = keyof typeof PAYROLL_ERRORS            // the codes of §4.7
+type ErrorCategory = 'invalid' | 'unauthenticated' | 'forbidden' | 'not_found' | 'conflict' | 'throttled'
+  | 'unavailable' | 'internal'
+type Scoped = { employerPayrollId: Id }
 type Result<T> = { ok: true; value: T } | { ok: false; error: PayrollError }
 type R<T> = Promise<Result<T>>
 type PayrollError = { code: PayrollErrorCode; category: ErrorCategory; retry: 'no' | 'conditional'
@@ -579,11 +600,20 @@ type Job = { id: Id; kind: 'calculation' | 'import' | 'export'; employerPayrollI
   progress: { done: number; total: number }; attempts: number }
 ```
 
-`RulePack` is `Base`, with no tenant or group for an installation pack, plus `{ document: RulePackDocument; digest; state: 'imported' | 'validated' | 'qualified' | 'published' | 'retired' | 'withdrawn'; visibility: 'installation' | 'tenant'; qualifications: Qualification[] }`, where `Qualification = { qualifierId: Id; authorityRef: Ref; coverage: RulePackDocument['coverage']; valid: Effective; outcome: 'qualified' | 'refused' }`.
+An installation rule pack has no tenant, group or employer payroll:
+
+```ts
+type RulePack = Omit<Base, 'tenantId' | 'ownerGroupId' | 'employerPayrollId'> & { tenantId: Id | null
+  ownerGroupId: Id | null; document: RulePackDocument; digest: string
+  state: 'imported' | 'validated' | 'qualified' | 'published' | 'retired' | 'withdrawn'
+  visibility: 'installation' | 'tenant'; qualifications: Qualification[] }
+type Qualification = { qualifierId: Id; authorityRef: Ref; coverage: RulePackDocument['coverage']
+  valid: Effective; outcome: 'qualified' | 'refused' }
+```
 
 ### 4.4 Operations
 
-`c` is a `PayrollCaller` as the first argument of every method. `Scoped = { employerPayrollId: Id }`. Method names, grouped by public interface:
+`c` is a `PayrollCaller` as the first argument of every method. Method names, grouped by public interface:
 
 ```ts
 interface PayrollService {
@@ -849,7 +879,7 @@ Base `/api/payroll/v1`. JSON (`application/json; charset=utf-8`), request limit 
 function usePayrollClient(options?: { baseURL?: string }): PayrollClient
 ```
 
-`PayrollClient` has every `PayrollService` method with a route in §4.5, taking the same input without the caller and returning `R<…>`. It sets the headers from `idempotencyKey`, `expectedRevision` and `correlationId`. It never retries a command; reusing the same key after a lost response is safe.
+`type PayrollClient` has every `PayrollService` method with a route in §4.5, taking the same input without the caller and returning `R<…>`. It sets the headers from `idempotencyKey`, `expectedRevision` and `correlationId`. It never retries a command; reusing the same key after a lost response is safe.
 
 Recorded results, for the default mode:
 
