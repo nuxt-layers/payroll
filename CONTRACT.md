@@ -25,8 +25,8 @@ The [conceptual design](RESOURCES.md#architecture) says what Payroll does, for w
 
 | Import | Gives |
 |---|---|
-| `@nuxt-layers/payroll` | Nuxt layer for the server API; all types, `composePayroll`, `PAYROLL_PERMISSIONS`, `PAYROLL_ERRORS`, `PAYROLL_SETTINGS`. The named exports run without Nuxt |
-| `@nuxt-layers/payroll/ui` | Optional second Nuxt layer: routes, components and messages |
+| `@nuxt-layers/payroll` | Nuxt layer for the server API; all types, `composePayroll` and the declarations of §4.10. The named exports run without Nuxt |
+| `@nuxt-layers/payroll/ui` | Optional second Nuxt layer: routes, components and messages. Needs `@nuxt-layers/ui` and Theme Manager (§6) |
 | `@nuxt-layers/payroll/server` | Nitro helpers `registerPayroll`, `usePayroll` |
 | `@nuxt-layers/payroll/bindings` | Factories that turn published provider services into the ports of §3 |
 | `@nuxt-layers/payroll/client` | `usePayrollClient` |
@@ -54,8 +54,8 @@ export default defineNitroPlugin(async () => {
     ports: {
       database: s.pool, migrationDatabase: s.migrationPool,
       authentication: bindAuthentication(s.authentication), identity: bindIdentity(s.identity),
-      authorisation: bindAuthorisation(s.authorisation), party: bindParty(s.party),
-      clock: bindClock(s.clock), cryptography: bindCryptography(s.cryptography),
+      authorisation: bindAuthorisation(s.authorisation, { producer: s.producer }), party: bindParty(s.party),
+      clock: bindClock(s.clock), cryptography: bindCryptography(s.cryptographyOptions),
       configuration: bindConfiguration(s.configuration), audit: bindAudit(s.audit)
     }
   })
@@ -85,7 +85,7 @@ await payroll.service.approveRun(approver, { employerPayrollId, runId, digest, e
 
 ## 2. Settings
 
-No environment variables. Settings are declared to Configuration by `composePayroll` with owner `Payroll`, version 1; Payroll keeps no settings store and holds no secrets in settings.
+No environment variables. `PAYROLL_SETTINGS` holds Configuration declarations (owner `payroll`, version 1, visibility `server`, sensitivity `organisational`, risk `high` for † keys and otherwise `low`, scopes `platform` and `tenant` as below). The host passes it to Configuration's composition; `composePayroll` registers the employer payroll resource context. Payroll keeps no settings store and holds no secrets in settings.
 
 Precedence is employer payroll, tenant, installation (Configuration `platform` scope), default. An employer payroll is a Configuration resource context `{ owner: 'payroll', type: 'employer-payroll', id }` with `fallback: 'tenant'`; a personal group without a tenant uses platform values and defaults. For a key marked †, a lower scope may only make the inherited value stricter, and a looser value is refused.
 
@@ -116,11 +116,19 @@ interface PayrollComposition {
   installationId: Id
   ports: PayrollPorts                       // §3
   adapters?: PayrollAdapters                // §3.3
+  sources?: PayrollSourceBinding[]          // which service identities supply which facts
   limits?: { calculationJobsPerTenant?: number; importJobsPerTenant?: number
              requestsPerMinutePerUser?: number; serviceRequestsPerMinute?: number }
   presentation?: false | { paths?: Partial<Record<PayrollRouteName, string>> }
 }
 ```
+
+```ts
+type PayrollSourceBinding = { kind: 'employment' | 'time' | 'artefact' | 'provider'; owner: string
+  principalId: Id; employerPayrollIds?: Id[] }      // omitted: every employer payroll of the installation
+```
+
+A service caller may submit inputs or source changes only under a binding, and reads only what it submitted. An `employment` or `time` binding makes that source the only one for those facts in the listed employer payrolls, and needs the matching port. A binding grants no other access: Authorisation still decides.
 
 Defaults are those of §7.6. A limit may be lowered, not raised. Invalid options throw `PayrollCompositionError(reason)` at startup.
 
@@ -137,7 +145,7 @@ Required ports are needed for any operation. A missing required port is a compos
 | `authorisation` | `AccessPort` | Yes | Authorisation `access-decision`, `access-scope-query` |
 | `party` | `PartyPort` | Yes | Party `party-reference` |
 | `partyLinking` | `PartyLinkingPort` | No | Party `party-linking` |
-| `clock` | `ClockPort` (`{ now(): Instant }` with zone operations) | Yes | Clock `current-time`, `temporal-validation` |
+| `clock` | `ClockPort` (Clock's `{ now(): string }`) | Yes | Clock `current-time`, `temporal-validation`; Payroll imports Clock for zone and civil-date operations |
 | `cryptography` | `CryptographyPort` | Yes | Cryptographic `authenticated-encryption`, `content-digests`, host keys |
 | `configuration` | `ConfigurationPort` | Yes | Configuration `setting-declaration`, `effective-settings` |
 | `audit` | `AuditPort` | Yes | Audit `evidence-intake` |
@@ -148,22 +156,35 @@ Required ports are needed for any operation. A missing required port is a compos
 | `accounting` | `AccountingPort` | No | Accounting `accounting-source` |
 | `documents` | `DocumentPort` | No | Export `render-document` |
 | `notifications` | `NoticePort` | No | Notifications `notice-intake` |
-| `workflow` | `ProcedurePort` | No | Workflow `approval-outcome` |
+| `workflow` | `ProcedurePort` | No | Workflow `approval-case`, `approval-outcome` |
 | `messageQueue` | `EventPort` | No | Message Queue `message-handoff` |
 | `logging` | `DiagnosticPort` | No | Logging `diagnostic-intake` |
 
 UUID Generator and Error Normalisation are libraries that Payroll imports; the host passes nothing. Scheduler runs the returned `tasks` (§7.4) and needs no port. Integrations is reached through the adapters of §3.3.
 
-The ports are Payroll's receiving shapes. `bindings` maps a provider's published service to each one. Status of those mappings:
+The ports are Payroll's receiving shapes. `@nuxt-layers/payroll/bindings` ships one factory per provider; the host passes the provider's published service and the options below, and writes no mapping.
 
-| Provider | Binding position |
-|---|---|
-| Identity, Authentication, Authorisation, Clock, Cryptographic, Configuration, Audit | Published target contract; mapping is verified when both are implemented |
-| Accounting, Export, Notifications, Workflow, Message Queue, Logging, Integrations, Legal Compliance, Privacy | Published target contract or facet; same, and no Payroll-specific operation is assumed |
-| Party | Only a subscription facet and UUID binding are published. `bindParty` and linking are **not yet bindable**; see [outstanding reconciliation](#outstanding-reconciliation) |
-| Employment, Time & Attendance | No operation contract published; **not yet bindable** |
+| Factory | Maps to | Host options and duties |
+|---|---|---|
+| `bindAuthentication` | `getAuthenticatedPrincipal`; service tokens | Tenant selection stays with the trusted request context |
+| `bindIdentity` | `standing`, directory `group` | |
+| `bindAuthorisation` | `registerPermissions`, `authorise`, `listAuthorisationVisibleGroups` | `producer`: Payroll's service authority |
+| `bindParty` | `getSnapshot`, `resolveParties`; linking: `listMyRecords` | |
+| `bindClock` | `ClockPort` | |
+| `bindCryptography` | `encrypt`, `decrypt`, `generateDigest` | `access`, request policy and authority, wrapping key references |
+| `bindConfiguration` | Resource registration and effective reads | Include `PAYROLL_SETTINGS` in Configuration's composition |
+| `bindAudit` | `submit` | Register `PAYROLL_AUDIT_TYPES` with Audit |
+| `bindEmployment` | `getPayBasis`, `reconcileHandoff` | Grant Payroll's service identity Employment's `pay.read` and `handoff.manage` |
+| `bindTime` | `getApprovedTimeStatement`, `acknowledgeHandoff` | Grant the service identity read of approved statements |
+| `bindLegal`, `bindPrivacy` | Qualified constraints and holds; retention and disclosure decisions | |
+| `bindAccounting` | `handleSourceFact`, `getSourceStatus` | List Payroll and its service identity in `accounting.source-registrations` |
+| `bindDocuments` | `renderDocument` | |
+| `bindNotifications` | `submitNotice` | Register `PAYROLL_NOTICES` definitions |
+| `bindWorkflow` | `requestApproval`, `getOutcome` | `route` per action; `workloadId`; register `procedureSource` as Workflow's source binding |
+| `bindMessageQueue` | `handoff` | Register subscriptions |
+| `bindLogging` | `submit` | Policy references Logging requires; register `PAYROLL_DIAGNOSTICS` |
 
-Until a binding exists, the host may implement the port itself over the owner's public interface, or omit an optional one.
+**Publication position.** Party, Employment and Time & Attendance have not published these operations in their `CONTRACT.md`: each factory above names the operation in that owner's conceptual design, and `bindParty`, `bindEmployment` and `bindTime` ship only when the owner publishes it. Until then a host implements the port over the owner's interface or omits an optional one. Every other mapping targets a published target contract and is verified only when both sides are implemented.
 
 ### 3.1 Common types
 
@@ -184,18 +205,19 @@ interface PayrollCaller {        // server-derived only; never from a request bo
   tenantId: Id | null
   principalId: Id
   kind: 'person' | 'service' | 'break-glass'
-  sessionId?: Id
+  sessionId: Id
   authenticatedAt: Instant
   primaryAuthenticatedAt: Instant
   phishingResistantAt: Instant | null
   assurance: { level: 'aal1' | 'aal2' | null; phishingResistant: boolean }
-  service?: { credentialId: Id; audience: string; sources: readonly string[] }
+  standing: 'allowed' | 'resume-only' | 'cancel-closure-only' | 'verification-only'   // only 'allowed' acts
+  revision: string; validUntil: Instant             // of the authentication evidence
+  service?: { owningGroupId: Id; credentialId: Id; audience: string }
   correlationId: Id
 }
 
 type PayrollSettingKey = `payroll.${string}`                  // the keys of §2
-type PayrollSettingDefinition = { key: PayrollSettingKey; owner: 'Payroll'; version: 1; default: unknown
-  scopes: ('platform' | 'tenant')[]; visibility: 'server'; employerPayroll: boolean }
+type ClockPort = { now(): Instant }                              // Clock's published shape
 type PortResult<T> = { ok: true; value: T }
   | { ok: false; reason: 'unavailable' | 'rejected' | 'unknown'; code?: string }
 type ProviderOutcome = { status: 'accepted' | 'completed' | 'rejected' | 'unknown'
@@ -206,6 +228,8 @@ type Operation<T> = { operationId: Id; correlationId: Id; deadline: Instant; inp
 `unavailable` means nothing happened; `unknown` means it may have. Payroll reconciles `unknown` by the same `operationId` and never issues a second identity. Guests and anonymous callers are refused.
 
 ### 3.2 Ports
+
+`ReportSource` is Reporting's published type and `SourceBindingRegistration` is Workflow's.
 
 ```ts
 interface AuthenticationPort {
@@ -228,30 +252,31 @@ interface AccessInput {
               tenantId: Id | null; ownerGroupId: Id | null; revision: number; restricted: boolean }
   purpose: string
 }
-type AccessDecision = { outcome: 'allow'; validUntil: Instant }
+type AccessDecision = { outcome: 'allow'; validUntil: Instant; obligations: string[] }   // unknown obligation: refuse
   | { outcome: 'deny' } | { outcome: 'step-up'; requirement: Assurance } | { outcome: 'unavailable' }
 interface AccessPort {
   registerPermissions(definitions: readonly PayrollPermissionDefinition[]): Promise<PortResult<void>>
   authorise(input: AccessInput): Promise<AccessDecision>
   visibleScopes(input: { caller: PayrollCaller; permission: PayrollPermission; cursor?: string }):
     Promise<PortResult<{ groupIds: Id[]; resources: { type: 'employer-payroll' | 'payee'; id: Id }[]
-                         nextCursor?: string }>>
+                         exclusions: Id[]; nextCursor?: string }>>    // exclusions are never returned
 }
 
-type PartySnapshot = { party: PartyRef; revision: string; kind: 'person' | 'organisation'
-  status: 'active' | 'merged' | 'retired'; successor?: PartyRef
-  legalName: string; displayName: string
+type PartySnapshot = { party: PartyRef; revision: string; asOf: Instant; knownAt: Instant; digest: string
+  kind: 'person' | 'organisation'; status: string; successor?: PartyRef
+  legalName?: string; displayName: string
   addresses: { purpose: string; lines: string[]; postcode?: string; country: string }[]
   contacts: { kind: 'email' | 'phone'; value: string }[]
-  identifiers: { scheme: string; value: string }[] }              // only those permitted for the purpose
+  identifiers: { scheme: string; value: string }[]              // only those permitted for the purpose
+  withheld: { field: string; reason: 'absent' | 'not-permitted' | 'unqualified' | 'stale' | 'disputed' | 'erased' }[] }
 interface PartyPort {
   getSnapshot(input: { caller: PayrollCaller; party: PartyRef; purpose: 'employment'; asOf?: CalendarDate }):
     Promise<PortResult<PartySnapshot | null>>
   resolve(input: { caller: PayrollCaller; parties: PartyRef[] }):   // at most 200
-    Promise<PortResult<{ party: PartyRef; displayName: string; current: PartyRef }[]>>
+    Promise<PortResult<{ party: PartyRef; displayName: string; current: PartyRef }[]>>   // unavailable ones omitted
 }
-interface PartyLinkingPort {
-  linkedParties(principalId: Id, tenantId: Id | null): Promise<PortResult<PartyRef[]>>
+interface PartyLinkingPort {      // the caller's own linked records only
+  linkedParties(input: { caller: PayrollCaller }): Promise<PortResult<PartyRef[]>>
 }
 
 type EmploymentTerms = { engagement: Ref; revision: string; effective: Effective
@@ -259,27 +284,27 @@ type EmploymentTerms = { engagement: Ref; revision: string; effective: Effective
               per: 'year' | 'month' | 'week' | 'day' | 'hour' | 'unit' }
   workingPattern?: { daysPerWeek: Decimal; hoursPerWeek: Decimal }
   startDate: CalendarDate; endDate?: CalendarDate }
-type LeavePayFact = { engagement: Ref; revision: string; period: Effective; leaveType: string
-  quantity: Decimal; unit: 'day' | 'hour'; paid: boolean }
+type LeavePayFact = { period: Effective; leaveType: string; quantity: Decimal; unit: 'day' | 'hour'; paid: boolean }
+type PayBasis = { engagement: Ref; revision: string; terms: EmploymentTerms[]; leave: LeavePayFact[]
+  limitations: string[] }                       // a limitation affecting pay holds the payee
 interface EmploymentSourcePort {
-  getTerms(input: { engagement: Ref; asOf: CalendarDate }): Promise<PortResult<EmploymentTerms | null>>
-  listLeavePay(input: { engagement: Ref; period: Effective }): Promise<PortResult<LeavePayFact[]>>
+  getPayBasis(input: { engagement: Ref; period: Effective }): Promise<PortResult<PayBasis | null>>
   acknowledge(input: Operation<{ source: Ref; outcome: 'accepted' | 'held' | 'rejected' }>): Promise<ProviderOutcome>
 }
 
 type ApprovedTime = { statement: Ref; supersedes?: Ref; engagement: Ref; period: Effective
   units: { code: string; quantity: Decimal; unit: 'hour' | 'day' }[]; approvedAt: Instant }
-interface TimeSourcePort {
-  getApprovedTime(input: { statement: Ref }): Promise<PortResult<ApprovedTime | null>>
-  listApprovedTime(input: { engagement: Ref; period: Effective }): Promise<PortResult<ApprovedTime[]>>
+interface TimeSourcePort {       // Payroll learns of statements from source-change notifications
+  getApprovedTime(input: { statement: Ref } | { engagement: Ref; period: Effective }):
+    Promise<PortResult<ApprovedTime | null>>    // null: missing time, never zero
   acknowledge(input: Operation<{ statement: Ref; outcome: 'accepted' | 'held' | 'rejected' }>): Promise<ProviderOutcome>
 }
 
 type Constraint = { reference: Ref; result: 'permitted' | 'restricted' | 'not-applicable' | 'unknown'
-  restrictions: string[]; holds: Ref[]; retainUntil?: CalendarDate; effective?: Effective }
-interface ConstraintPort {
+  restrictions: Ref[]; holds: Ref[]; retention: Ref[]; procedures: Ref[]; effective?: Effective }
+interface ConstraintPort {       // any restriction, hold, unresolved retention or procedure holds the action
   constraints(input: { subject: Ref; action: 'calculate' | 'disclose' | 'export' | 'dispose' | 'qualify'
-    at: Instant; purpose: string; correlationId: Id }): Promise<PortResult<Constraint>>
+    at: Instant; purpose: string; evidence: Ref[]; correlationId: Id }): Promise<PortResult<Constraint>>
 }
 
 interface CryptographyPort {
@@ -291,27 +316,34 @@ type ProtectionContext = { installationId: Id; tenantId: Id | null; recordId: Id
 type Protected = { envelope: Uint8Array; keyRef: string }
 
 interface ConfigurationPort {
-  define(definitions: readonly PayrollSettingDefinition[]): Promise<PortResult<void>>
+  registerResource(registration: { owner: 'payroll'; type: 'employer-payroll'; keys: PayrollSettingKey[]
+    fallback: 'tenant'; contractVersion: '1'
+    qualify(context: ResourceContext): Promise<{ active: boolean; revision: string; validUntil: Instant } | null>
+    validate(context: ResourceContext, candidate: Record<string, unknown>): Promise<{ valid: boolean; reason?: string }>
+  }): Promise<PortResult<void>>                       // Payroll supplies both callbacks; validate enforces †
   effective(context: { tenantId: Id | null; ownerGroupId: Id; employerPayrollId?: Id },
     keys: readonly PayrollSettingKey[]):
     Promise<PortResult<{ revision: string; values: Partial<Record<PayrollSettingKey, unknown>>
                          sources: Partial<Record<PayrollSettingKey, 'employer' | 'tenant' | 'platform' | 'default'>> }>>
 }
+type ResourceContext = { tenantId: Id; ownerGroupId: Id; owner: 'payroll'; type: 'employer-payroll'; id: Id }
 
-interface AuditPort {
+interface AuditPort {                    // custody is Audit's accepted receipt
   submit(assertion: PayrollAuditAssertion): Promise<{ status: 'custody' | 'rejected' | 'unknown'; ref?: string }>
 }
 type PayrollAuditAssertion = { sourceEventId: Id; type: `payroll.${string}`; version: 1
   actor: { principalId: Id; kind: PayrollCaller['kind'] }; installationId: Id; tenantId: Id | null
   employerPayrollId?: Id; target: { type: string; id: Id; revision?: number }
   action: string; outcome: 'applied' | 'accepted' | 'held' | 'rejected' | 'cancelled' | 'uncertain'
-  reasonCode?: string; correlationId: Id; changed: string[]; occurredAt: Instant }   // never pay values
+  reasonCode?: string; correlationId: Id; changed: string[]
+  occurrenceTime: Instant; observationTime: Instant }               // never pay values
 
 type PostingFact = { bookRef: string; source: { type: 'pay-run' | 'correction'; id: Id; revision: number }
-  component: string; accountingKey: string; effectiveDate: CalendarDate; amounts: Money[] }  // no payee detail
-interface AccountingPort {
+  predecessorRevision?: number; accountingKey: string   // Accounting's component
+  effectiveDate: CalendarDate; amounts: Money[]; evidence: Ref[] }                     // no payee detail
+interface AccountingPort {       // factKind is 'liability'
   record(input: Operation<PostingFact>): Promise<ProviderOutcome>
-  status(input: { source: PostingFact['source'] }):
+  status(input: { bookRef: string; source: PostingFact['source'] }):
     Promise<PortResult<'not-recorded' | 'held' | 'proposed' | 'posted' | 'corrected'>>
 }
 interface DocumentPort {
@@ -319,15 +351,25 @@ interface DocumentPort {
     Promise<PortResult<{ bytes: Uint8Array; mediaType: string }>>
 }
 interface NoticePort {
-  notice(input: Operation<{ kind: 'statement-available' | 'query-answered' | 'destination-changed'
-    | 'approval-needed' | 'obligation-due'; recipients: { principalIds?: Id[]; parties?: PartyRef[] }
-    subject: Ref }>): Promise<ProviderOutcome>                   // no amounts
+  notice(input: Operation<{ purpose: PayrollNoticePurpose; definitionVersion: 1
+    source: { resource: Ref; revision: string }
+    recipients: { principals: Id[] } | { references: Ref[] } }>): Promise<ProviderOutcome>   // no amounts
 }
-interface ProcedurePort {
-  outcome(input: { subject: { type: string; id: Id; revision: number; digest: string } }):
-    Promise<PortResult<'not-required' | 'completed' | 'pending' | 'refused'>>
+type PayrollNoticePurpose = `payroll.${'statement-available' | 'query-answered' | 'destination-changed'
+  | 'approval-needed' | 'obligation-due'}`
+type ProcedureSubject = { action: 'run-approval' | 'run-revocation' | 'payment-release' | 'filing-release'
+    | 'authority-change'
+  resource: Ref; digest: string; participants: { requester: Id; affected: Id[] } }
+interface ProcedurePort {       // the host's policy decides whether a route applies to an action
+  request(input: Operation<ProcedureSubject>): Promise<PortResult<{ case: Ref } | 'not-required'>>
+  outcome(input: { case: Ref; subject: ProcedureSubject }):
+    Promise<PortResult<'completed' | 'pending' | 'refused'>>
 }
-interface EventPort { publish(event: PayrollEvent): Promise<ProviderOutcome> }        // §4.9
+interface EventSource {         // Payroll's outbox, for transports that verify and checkpoint
+  verifyCommitted(eventId: Id): Promise<boolean>
+  checkpoint(eventId: Id, custodyRef: string): Promise<'confirmed' | 'unknown'>
+}
+interface EventPort { publish(event: PayrollEvent, source: EventSource): Promise<ProviderOutcome> }   // §4.9
 interface DiagnosticPort { submit(entry: PayrollDiagnostic): Promise<PortResult<void>> }   // §7.8
 ```
 
@@ -351,7 +393,8 @@ interface PayrollCalculator {        // pure: no I/O, clock or randomness; 5 s p
 }
 type CalculationInput = {
   period: { start: CalendarDate; end: CalendarDate; payDate: CalendarDate; taxYear: string; number: number
-            frequency: Frequency }
+            frequency: Frequency; days: number; workingDays: number
+            eligibleDays: number; eligibleWorkingDays: number }   // segments for joiners, leavers, changes
   currency: CurrencyCode; workerCategory: string
   parameters: Record<string, string | number | boolean>
   lines: { elementCode: string; classification: string; quantity?: Decimal; rate?: Decimal; amount?: Money
@@ -442,6 +485,8 @@ interface PayrollInstance {
   service: PayrollService
   resolveCaller(event: unknown): Promise<PayrollCaller | null>
   permissions: readonly PayrollPermissionDefinition[]
+  reportSource: ReportSource                   // Reporting's published provider interface (§4.10)
+  procedureSource: SourceBindingRegistration['verifyRequirement']   // Workflow's published type
   tasks: { name: PayrollTaskName; every: string; run(caller: PayrollCaller): Promise<TaskResult> }[]
   relay(): Promise<{ delivered: number; pending: number }>
   readiness(): Promise<Readiness>
@@ -505,7 +550,7 @@ type AuthorityPeriod = { mode: AuthorityMode; fromPeriodStart: CalendarDate; to?
 type PayCalendar = Base & { name: string; frequency: Frequency; anchorDate: CalendarDate
   payDateRule: { kind: 'day-of-month'; day: number } | { kind: 'last-day' } | { kind: 'offset-from-period-end'; days: number }
     | { kind: 'weekday'; weekday: 1 | 2 | 3 | 4 | 5 | 6 | 7 }
-  adjustment: 'previous' | 'next' | 'none'; holidayListRef?: Ref; cutOffDays: number }
+  adjustment: 'previous' | 'next' | 'none'; holidayList?: { name: string; dates: CalendarDate[] }; cutOffDays: number }
 type PayPeriod = Base & { calendarId: Id; start: CalendarDate; end: CalendarDate; payDate: CalendarDate
   taxYear: string; number: number; cutOff: CalendarDate; runId?: Id }
 
@@ -944,6 +989,23 @@ type PayrollEvent = { eventId: Id; type: PayrollEventType; version: 1; installat
 
 No amounts, names, destinations or payslip content. Delivery is at least once through `messageQueue`; without it events stay in the outbox and `listChanges` replays them. Deduplicate by `eventId`, order by `sequence` per `subject`, detect gaps and re-read through authorised queries. An expired checkpoint answers `STATE_CONFLICT`; resynchronise from the queries. `PayrollAdjustmentApproved` marks approval of a run that contains adjustments.
 
+### 4.10 Declarations for providers
+
+Named exports of the root entry point. Each uses the provider's published declaration shape; the host hands it to that provider.
+
+| Export | Content | Given to |
+|---|---|---|
+| `PAYROLL_PERMISSIONS` | §5 | Authorisation (registered by composition) |
+| `PAYROLL_SETTINGS` | §2 | Configuration composition |
+| `PAYROLL_ERRORS` | §4.7 | Error Normalisation |
+| `PAYROLL_AUDIT_TYPES` | One definition per `PayrollAuditAssertion.type`: source `payroll`, version 1, `payroll.<noun>.<action>` for each change operation and refused decision | Audit registration |
+| `PAYROLL_NOTICES` | The five purposes of §3.2, version 1, no amounts | Notifications registration |
+| `PAYROLL_DIAGNOSTICS` | The codes of §7.8, version 1 | Logging registration |
+
+**Report source** (`instance.reportSource`, Reporting's `ReportSource`): `sourceId` `payroll`, `projectionId` `payroll-cost`, `contractVersion` `1`, `schemaRevision` 1, `retrieval` `aggregates`, no `detailFields`, corrections and withdrawals supported, scope kinds `tenant` and `group`. Groupable fields are the dimensions of `ReportRequest`; measure ids are `ReportMeasure` values. `readSnapshot`, `readBatch` and `verifyCurrent` apply the caller's access and the suppression rule of §4.4; suppressed is `null`, never zero.
+
+**Procedure source** (`instance.procedureSource`): Workflow's `verifyRequirement` for Payroll's cases. It re-reads the subject and confirms its digest and revision, changes nothing and answers `unavailable` when it cannot.
+
 ## 5. Permissions
 
 ```ts
@@ -1027,6 +1089,8 @@ Enforcement:
 ## 6. Screens
 
 Optional (`/ui`, or `presentation: false`). Screens call only §4.6; controls reflect permissions and the server decides. The design's §6 fixes structure, wording and behaviour.
+
+`/ui` uses the shared workspace and components of `@nuxt-layers/ui` and takes theming from Theme Manager's published layer and contract. The host composes them first and Payroll ships no theme of its own: `extends: ['@nuxt-layers/theme-manager', '@nuxt-layers/ui', '@nuxt-layers/payroll', '@nuxt-layers/payroll/ui']`. Without them `/ui` is not composed; the headless layer is unaffected.
 
 ```ts
 type PayrollRouteName = 'home' | 'setup' | 'payees' | 'payee' | 'inputs' | 'runs' | 'run' | 'payments'
@@ -1158,7 +1222,8 @@ Page 50, maximum 200. Request 256 KiB (2 MiB imports and packs). Import 20,000 r
 ### 7.8 Diagnostics, storage and recovery
 
 ```ts
-type PayrollDiagnostic = { code: `payroll.log.${'outcome_reconciled' | 'source_rejected' | 'outcome_unknown'
+type PayrollDiagnostic = { eventId: Id; occurrenceTime: Instant; definitionVersion: 1
+  code: `payroll.log.${'outcome_reconciled' | 'source_rejected' | 'outcome_unknown'
     | 'outbox_delayed' | 'limit_reached' | 'dependency_failed' | 'job_failed' | 'calculation_failed'
     | 'provider_failed' | 'configuration_invalid' | 'integrity_failed'}`
   severity: 'info' | 'warning' | 'error' | 'critical'; operation: string; durationMs?: number
@@ -1192,6 +1257,7 @@ type RulePackDocument = {
   parameters: { code: string; type: 'string' | 'decimal' | 'integer' | 'boolean' | 'date'; values?: string[]
     required: boolean; sensitive: boolean; payeeDeclarable: boolean }[]
   tables: Record<string, Record<string, Decimal | string>[]>
+  balances: { code: string; add: Operand; reset: 'tax-year' | 'never' }[]   // accumulated per approved result
   steps: Step[]                                         // run in declared order
   rounding: { mode: 'half-up' | 'half-even' | 'down' | 'up'; scale: number; point: 'line' | 'total' }
   proration: { code: string; method: 'calendar-days' | 'working-days' | 'fixed-divisor'; divisor?: Decimal }[]
@@ -1204,14 +1270,15 @@ type RulePackDocument = {
   retention: { minimumYears: number }
   tests: { name: string; input: CalculationInput; expected: Record<string, Decimal> }[]
 }
-type Operand = { literal: Decimal } | { input: string } | { parameter: string } | { step: string }
+type Operand = { literal: Decimal | string | boolean } | { input: string } | { parameter: string } | { step: string }
 type Condition = { left: Operand; operator: '=' | '!=' | '<' | '<=' | '>' | '>='; right: Operand }
-type Step = { id: string; line?: { elementCode: string; recipient?: string } } & (
+type Step = { id: string; line?: { elementCode: string; classification: string; recipient?: string } } & (
   | { op: 'sum'; classifications: string[] }
   | { op: 'arithmetic'; operator: '+' | '-' | '*' | '/'; left: Operand; right: Operand }
   | { op: 'percentage'; base: Operand; percent: Operand }
   | { op: 'fixed'; amount: Operand }
-  | { op: 'bands'; base: Operand; table: string; mode: 'per-period' | 'cumulative' }
+  | { op: 'bands'; base: Operand; table: string; mode: 'per-period' }
+  | { op: 'bands'; base: Operand; table: string; mode: 'cumulative'; baseBalance: string; chargeBalance: string }
   | { op: 'bracket'; base: Operand; table: string }
   | { op: 'lookup'; key: Operand; table: string; column: string }
   | { op: 'minimum' | 'maximum'; of: Operand[] }
@@ -1220,7 +1287,9 @@ type Step = { id: string; line?: { elementCode: string; recipient?: string } } &
   | { op: 'round'; value: Operand; mode: 'half-up' | 'half-even' | 'down' | 'up'; scale: number })
 ```
 
-Keys of `tests[].expected` are step ids, `gross` or `net`. A `bands` table has rows `{ from, rate }` in ascending `from`; each slice of the base is charged at its row's rate. A `bracket` table has the same rows and applies one row's rate to the whole base. `cumulative` uses year-to-date base and prior charge. Input names are `gross`, `quantity.<elementCode>`, `amount.<elementCode>`, `balance.<code>`, `period.number` and `period.days`. A step refers only to inputs, parameters and earlier steps. Division by zero, a missing table row or an unknown operand blocks the payee as `unsupported-case`.
+Keys of `tests[].expected` are step ids, `gross` or `net`. A `bands` table has rows `{ from, rate }` in ascending `from`; each slice of the base is charged at its row's percentage rate. A `bracket` table has the same rows and applies one row's rate to the whole base. A `cumulative` step charges `baseBalance` plus the current base, less `chargeBalance`; thresholds are annual and pro-rated by `period.number` over the periods in the tax year. A `prorate` step multiplies by `eligibleDays/days` (calendar-days), `eligibleWorkingDays/workingDays` (working-days) or `eligibleDays/divisor` (fixed-divisor, applied to an annual amount).
+
+Input names are `gross`, `quantity.<elementCode>`, `amount.<elementCode>`, `balance.<code>` and `period.<field>` for the numeric fields of `CalculationInput.period`. A step refers only to inputs, parameters and earlier steps. Ordering operators apply to decimals only. Division by zero, a missing table row or an unknown operand blocks the payee as `unsupported-case`.
 
 Minimal synthetic example (`XTS` is the ISO 4217 test currency):
 
@@ -1230,21 +1299,24 @@ Minimal synthetic example (`XTS` is the ISO 4217 test currency):
   "taxYear": { "startMonth": 1, "startDay": 1 },
   "coverage": { "workerCategories": ["employee"], "frequencies": ["monthly"], "currencies": ["XTS"] },
   "languages": { "default": "en-GB", "labels": { "en-GB": { "tax": "Tax", "pension": "Pension" } } },
-  "classifications": [{ "code": "pay", "kind": "earning", "assessableFor": ["tax", "pension"] }],
+  "classifications": [{ "code": "pay", "kind": "earning", "assessableFor": ["tax", "pension"] },
+    { "code": "statutory", "kind": "deduction", "assessableFor": [] }],
   "parameters": [], "tables": { "tax": [{ "from": "0", "rate": "0" }, { "from": "1000", "rate": "20" }] },
+  "balances": [],
   "steps": [
     { "id": "gross", "op": "sum", "classifications": ["pay"] },
     { "id": "tax", "op": "bands", "base": { "step": "gross" }, "table": "tax", "mode": "per-period",
-      "line": { "elementCode": "tax", "recipient": "tax" } },
+      "line": { "elementCode": "tax", "classification": "statutory", "recipient": "tax" } },
     { "id": "pension", "op": "percentage", "base": { "step": "gross" }, "percent": { "literal": "5" },
-      "line": { "elementCode": "pension", "recipient": "pension" } } ],
+      "line": { "elementCode": "pension", "classification": "statutory", "recipient": "pension" } } ],
   "rounding": { "mode": "half-up", "scale": 2, "point": "line" }, "proration": [], "retrospective": "current-period",
   "validations": [], "limits": [], "statement": { "fields": [], "types": ["payslip"] },
   "recipients": [{ "code": "tax", "kind": "tax", "dueDays": 14, "dueFrom": "pay-date" },
     { "code": "pension", "kind": "pension", "dueDays": 19, "dueFrom": "pay-date" }],
   "filings": [], "retention": { "minimumYears": 1 },
   "tests": [{ "name": "monthly 2000", "input": { "period": { "start": "2026-01-01", "end": "2026-01-31",
-      "payDate": "2026-01-28", "taxYear": "2026", "number": 1, "frequency": "monthly" }, "currency": "XTS",
+      "payDate": "2026-01-28", "taxYear": "2026", "number": 1, "frequency": "monthly",
+      "days": 31, "workingDays": 22, "eligibleDays": 31, "eligibleWorkingDays": 22 }, "currency": "XTS",
       "workerCategory": "employee", "parameters": {}, "balances": {},
       "lines": [{ "elementCode": "salary", "classification": "pay",
         "amount": { "amount": "2000.00", "currency": "XTS" }, "sourceRefs": [] }] },
@@ -1263,6 +1335,7 @@ type PayrollExchangeDocument = {
   recurring?: RecurringElement[]; orders?: DeductionOrder[]; openingBalances?: OpeningBalance[]
   inputs?: PayInput[]; runs?: PayRun[]; results?: PayResult[]; statements?: Statement[]
   liabilities?: Liability[]; payments?: PaymentBatch[]; filings?: Filing[]
+  recordedResults?: (RecordedResult & { periodStart: CalendarDate })[]      // import only
   rules?: { code: string; packVersion: string; digest: string }[]
   totals: Record<string, Decimal>; provenance: Ref[]
 }
@@ -1270,7 +1343,9 @@ type CsvMapping = { entity: 'payees' | 'parameters' | 'inputs' | 'opening-balanc
   columns: Record<string, string> /* target field → CSV header */; delimiter?: ',' | ';' | '\t' }
 ```
 
-- Import accepts `payees`, `parameters`, `inputs`, `openingBalances` and recorded results; other parts are export only. Destinations in a file are proposals: import cannot verify, approve or claim payment.
+- Import accepts `payees`, `parameters`, `inputs`, `openingBalances` and `recordedResults`; other parts are export only.
+- A row is matched by natural key, not by another system's identifier: payee by `payrollNumber`; parameter by payee, `code` and `effective.from`; input by source `owner`, `type`, `id`, `revision`; opening balance by payee, `taxYear`, `code`; recorded result by payee and `periodStart`.
+- CSV mapping targets are property names of the entity's type, dotted for nested values (`amount.amount`); `payrollNumber` identifies the payee. Destinations in a file are proposals: import cannot verify, approve or claim payment.
 - Validation is a dry run with per-row outcomes, control totals and a digest. Only that digest may be committed, within 24 hours; rows commit per payee.
 - Recorded results must reconcile: earnings less deductions, adjusted by stated reimbursements, equals net.
 - Moving between tenants is export then import, creating unrelated records. Masked values are exported masked unless the caller may unmask.
@@ -1312,11 +1387,12 @@ Acceptance conditions are the design's §7. An independent consumer proves this 
 
 ### Outstanding reconciliation
 
+These cannot be closed from this repository. Each is a publication or verification owed by another owner or by implementation.
+
 | Subject | Position | Needed from |
 |---|---|---|
-| Party snapshot and self-service linking | Design defines `getSnapshot`, `resolveParties` and `listMyRecords`; no published contract yet. `PartyPort` and `PartyLinkingPort` state what Payroll needs, including a principal-to-linked-party query the design does not yet name | Party |
-| Employment terms and leave | Design defines them; no operation contract. `EmploymentSourcePort` is Payroll's receiving shape, including its receipt | Employment |
-| Approved time | Design defines `getApprovedTimeStatement` and `acknowledgeHandoff`; no contract published | Time & Attendance |
-| Provider bindings in §3 | Verify each mapping against the provider's implementation; change this contract, not the provider, only for Payroll's own shapes | Each provider |
-| Report source declaration | `getReportSource` is Payroll's source; adopting Reporting's `ReportSource` shape is additive | Reporting |
+| Party operations | `bindParty` and linking map to `getSnapshot`, `resolveParties` and `listMyRecords` in the Party design; they ship when Party publishes them | Party |
+| Employment operations | `bindEmployment` maps to `getPayBasis` and `reconcileHandoff`; the receipt status for a held item is confirmed at publication | Employment |
+| Approved time | `bindTime` maps to `getApprovedTimeStatement` and `acknowledgeHandoff`; neither shape is published | Time & Attendance |
+| Other provider mappings | Target contracts are published but not all implemented; verify each factory in §3, and change Payroll's receiving shape rather than assume a provider operation | Each provider |
 | Rule pack, exchange and payment formats | Defined here for the first time; verify against the synthetic pack, known answers and schemas before release | Payroll |

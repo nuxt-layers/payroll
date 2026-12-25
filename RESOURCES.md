@@ -58,12 +58,14 @@ Normative where published. A link is not proof of an implemented or compatible p
 | Accounting | accounting-source | [CONTRACT.md](https://github.com/nuxt-layers/accounting/blob/master/CONTRACT.md) |
 | Export | render-document | [CONTRACT.md](https://github.com/nuxt-layers/export/blob/master/CONTRACT.md) |
 | Notifications | notice-intake | [CONTRACT.md](https://github.com/nuxt-layers/notifications/blob/master/CONTRACT.md) |
-| Workflow | approval-outcome | [CONTRACT.md](https://github.com/nuxt-layers/workflow/blob/master/CONTRACT.md) |
+| Workflow | approval-case, approval-outcome | [CONTRACT.md](https://github.com/nuxt-layers/workflow/blob/master/CONTRACT.md) |
 | Scheduler | schedule-registration, occurrence-dispatch | [CONTRACT.md](https://github.com/nuxt-layers/scheduler/blob/master/CONTRACT.md) |
 | Message Queue | message-handoff | [CONTRACT.md](https://github.com/nuxt-layers/message-queue/blob/master/CONTRACT.md) |
 | Logging | diagnostic-intake | [CONTRACT.md](https://github.com/nuxt-layers/logging/blob/master/CONTRACT.md) |
 | Help | help contribution | [CONTRACT.md](https://github.com/nuxt-layers/help/blob/master/CONTRACT.md) |
 | Reporting | report source | [CONTRACT.md](https://github.com/nuxt-layers/reporting/blob/master/CONTRACT.md) |
+| UI | component-library (optional `/ui`) | [CONTRACT.md](https://github.com/nuxt-layers/ui/blob/master/CONTRACT.md) |
+| Theme Manager | effective-theme (optional `/ui`) | [CONTRACT.md](https://github.com/nuxt-layers/theme-manager/blob/master/CONTRACT.md) |
 | Party | party-reference, party-linking; only a subscription facet and UUID binding are published | [CONTRACT.md](https://github.com/nuxt-layers/party/blob/master/CONTRACT.md) |
 | Employment | employment-terms, leave-entitlement; no operation contract published | [Conceptual design](https://github.com/nuxt-layers/architecture/blob/master/docs/capabilities/employment/capability-record.md) |
 | Time & Attendance | approved-time-statement; no contract published | [Conceptual design](https://github.com/nuxt-layers/architecture/blob/master/docs/capabilities/time-attendance/capability-record.md) |

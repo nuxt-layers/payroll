@@ -231,6 +231,7 @@
       "contractVersion": "1",
       "optional": true,
       "interfaces": [
+        "approval-case",
         "approval-outcome"
       ],
       "purpose": "Governed procedures. Actions subject to a procedure are held."
@@ -262,6 +263,24 @@
         "diagnostic-intake"
       ],
       "purpose": "Diagnostics. The host diagnostic sink is used."
+    },
+    {
+      "capability": "UI",
+      "contractVersion": "1",
+      "optional": true,
+      "interfaces": [
+        "component-library"
+      ],
+      "purpose": "Optional screens. Headless is unaffected; /ui is not composed."
+    },
+    {
+      "capability": "SemanticPresentationTheme",
+      "contractVersion": "1",
+      "optional": true,
+      "interfaces": [
+        "effective-theme"
+      ],
+      "purpose": "Theming of the optional screens. Headless is unaffected; /ui is not composed."
     }
   ],
   "publicExports": [
